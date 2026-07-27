@@ -1,0 +1,44 @@
+name: sdet-audit-regression
+
+on:
+  pull_request:
+  schedule:
+    - cron: "30 2 * * *"   # nightly against production
+  workflow_dispatch:
+
+jobs:
+  playwright:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Type-check
+        run: npm run typecheck
+      - name: Run audit regression suite
+        run: npx playwright test
+        env:
+          BASE_URL: ${{ vars.AUDIT_BASE_URL || 'https://getvisitapp.com' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: playwright-report/
+
+  lighthouse-budgets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Enforce Core Web Vitals budgets (BUG-001 gate)
+        run: npm run lhci
