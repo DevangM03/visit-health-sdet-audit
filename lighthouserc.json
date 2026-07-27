@@ -3,7 +3,7 @@
     "collect": {
       "url": ["https://getvisitapp.com/"],
       "numberOfRuns": 3,
-      "settings": { "preset": "desktop" }
+      "settings": { "preset": "desktop", "chromeFlags": "--no-sandbox --headless=new --disable-gpu" }
     },
     "assert": {
       "assertions": {
