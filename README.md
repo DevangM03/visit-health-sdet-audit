@@ -1,12 +1,13 @@
 <!-- This README is the complete Part 1 deliverable: the Master SDET Web Audit Report
-     (15 confirmed bugs, severity summary, top-5 architecture risks) with the runnable
+     (16 documented bugs, severity summary, top-5 architecture risks,
+     and an availability incident observed live during testing) with the runnable
      Playwright suite embedded in section 6 and the production baseline run recorded at
      the end. The same suite exists as real files in this repository - see section 6
      for layout and run instructions. -->
 
 # Part 1 — Production Web Audit: `https://getvisitapp.com/`
 
-**SDET Intern Assessment — Visit Health** · Candidate: Devang Maurya · Date: 2026-07-28
+**SDET Intern Assessment — Visit Health** · Candidate: Devang Maurya · Testing window: 27–28 Jul 2026
 
 ---
 
@@ -643,11 +644,41 @@ The signature of this page: **text paints in 0.7 s, but the hero — the thing a
 
 ---
 
+### BUG-016 "Book a Demo" form accepts a 1-digit or 40-digit phone number and a demo date 23 years in the past
+- **Severity:** Medium
+- **Category:** Functional / Data Quality
+- **Affected URL:** https://in.bigin.online/org60034621522/forms/contact-us (primary CTA target from https://getvisitapp.com/)
+- **Environment:** Chrome (desktop) / Windows / 1366×768 — verified manually 2026-07-28, ~12:35 IST
+- **Evidence:** Screenshots + screen recording retained. Two boundary submissions, both accepted with the success screen "Thanks for submitting the form.": ① Contact Number = `1` (single digit) with demo date `11-11-2003 01:00 AM` (23 years in the past); ② Contact Number = a ~40-digit string of 2s with demo date `22-02-2003`. No client-side validation message, no server-side rejection in either case — the phone field enforces neither minimum nor maximum length, and the date field accepts any past value. (Fields display required-field markers, but no format, length, or range constraints are enforced.)
+- **Steps to Reproduce:**
+  1. On https://getvisitapp.com/, click "Book a Demo".
+  2. Enter `1` (or any 40-digit string) as Contact Number and pick any past date (e.g., 11-11-2003).
+  3. Submit.
+- **Expected Result:** Phone rejected unless it matches a valid pattern (e.g., 10-digit Indian mobile / E.164); date picker constrained to today-or-future (`min` attribute) with server-side range validation as backstop.
+- **Actual Result:** Both values accepted; a CRM lead is created with an uncallable phone number and an unserviceable demo slot dated 2003.
+- **Business Impact:** This is the top of the sales funnel. Garbage leads waste SDR follow-up time, poison pipeline data quality, and can break downstream automation (reminder/scheduling logic pointed at a past datetime). Combined with BUG-015, the funnel is simultaneously unmeasured *and* unvalidated.
+- **Why Basic Testing Misses This:** The happy path works perfectly — testers who enter their real phone number and a sensible date see nothing wrong. Only deliberate boundary-value testing (minimum/maximum-length input, past dates) exposes it.
+- **Suggested Fix:** Configure field validation in the Zoho Bigin form builder (phone pattern + date minimum) if available; the robust fix is the BUG-015 recommendation — host the form on-domain where validation is owned:
+
+  ```tsx
+  <input type="tel" required pattern="[6-9][0-9]{9}" maxLength={10}
+         title="Enter a valid 10-digit mobile number" />
+  <input type="date" required min={new Date().toISOString().split('T')[0]} />
+  ```
+
+  plus server-side validation on the intake webhook, so the CRM never receives an invalid record regardless of client behavior.
+- **Regression Test Strategy:** Manual boundary-value checklist for the third-party form (single-digit phone, 40-digit phone, past date, empty submit). If the form moves on-domain per BUG-015, add a Playwright spec asserting the submit button is blocked and validation messages render for each boundary case.
+
+*Note: found via manual exploratory testing on 2026-07-28 — this closes item 1 of the "Not Verified" list below, which the artifact-only audit could not confirm.*
+
+
+---
+
 ## 3. Explicitly Not Verified (per audit guardrails)
 
 These require state or access beyond the provided client artifacts and are deliberately **not** claimed as bugs:
 
-1. **Bigin form submission behavior** (validation, success path, CRM record creation) — requires submitting PII and back-end access.
+1. **Bigin form submission behavior** — *partially verified manually on 2026-07-28*: submission succeeds and input validation is absent at both boundaries (see BUG-016). CRM-side record handling remains unverified.
 2. **GA4 property configuration** (cross-domain linker settings, conversion definitions) — server/console-side; only the *client evidence of absence* on the Bigin page is confirmed (BUG-015).
 3. **Whether any dependency genuinely requires `'unsafe-eval'`** — needs a source/bundle pass before enforcing the strict CSP (BUG-004 fix ships Report-Only first for this reason).
 4. **Widget post-interaction behavior** (chat flows, data handled after the bubble is clicked) — only load-time delivery and load-time telemetry were captured.
@@ -675,8 +706,9 @@ These require state or access beyond the provided client artifacts and are delib
 | BUG-010 | Dead preconnect to `cms.getvisitapp.net` | Low | Performance/DOM | Fossil hint from a retired architecture |
 | BUG-011 | Duplicate client-side `<meta charset>`; none server-side | Low | DOM Structure | Two head-management code paths; charset absent from SSR payload |
 | BUG-014 | Distorted, unsized client logos | Low | DOM/Visual | Fixed 100×47 box without `object-fit: contain`; missing intrinsic dimensions |
+| BUG-016 | Demo form accepts 1-digit/40-digit phone, past dates | Medium | Functional/Data Quality | No client- or server-side validation on the Bigin contact form |
 
-**Totals:** 0 Blocker · 1 Critical · 6 High · 5 Medium · 3 Low. (No Blocker is assigned: the site loads and core journeys complete; severity above reflects impact, not drama.)
+**Totals:** 0 Blocker · 1 Critical · 6 High · 6 Medium · 3 Low — 16 documented bugs (BUG-016 added via manual boundary-value verification on 2026-07-28). No Blocker is assigned: the site loads and core journeys complete; severity above reflects impact, not drama.
 
 ---
 
@@ -1775,5 +1807,43 @@ Live counts have drifted from the 2026-07-27 artifact baseline (e.g., 55
 uncached S3 objects vs 43 in the HAR; the widget bundle grew to ~549 KB; the
 YouTube cookie set changed). The contract-based assertions absorb this content
 drift by design — thresholds and invariants, not pinned values.
+
+**CI verification (GitHub Actions, post-outage re-run, 2026-07-28 ~12:32 IST):**
+`27 tests · 3 passed · 24 failed · 6m55s`. Identical contract failures to the
+local baseline, with one environment-driven difference: the *unthrottled LCP
+lab budget* also fails from the CI runner — a US-datacenter vantage point adds
+real network distance to the ap-south origin, so the lab smoke budget trips
+there while passing locally. This is consistent with BUG-001, not a
+contradiction of it. The Lighthouse CI budget gate now fails on genuine
+assertions (category minScores, score-0 accessibility audits) with the median
+Lighthouse report uploaded — replacing the NO_FCP environment crash of the
+outage-window runs (#1–#3), whose logs are retained in the Actions history as
+part of the availability-incident record.
+
+---
+
+## Availability incident observed during testing (2026-07-28)
+
+During the assessment window, getvisitapp.com suffered a total outage of
+roughly 8 hours, observed from two independent vantage points:
+
+- **~04:16 IST** — CI run #2 (GitHub Actions, US datacenter): page navigation
+  hung; Lighthouse reported NO_FCP after 2+ minutes of no paint.
+- **04:28 IST** — consumer connection, India (Brave/Windows):
+  `ERR_CONNECTION_TIMED_OUT` (screenshot retained).
+- **10:50 IST** — iPhone Safari: **502 Bad Gateway** served by nginx — the web
+  server had recovered but the application behind it had not. The bare 502
+  page also exposes the `nginx/1.18.0 (Ubuntu)` fingerprint flagged in BUG-004.
+- **12:13 IST** — site loading normally again.
+
+Two vantage points failing simultaneously rules out a local network issue.
+This is recorded as an **incident, not a numbered bug** — no reproduction
+steps or root cause are provable from outside. It is, however, consistent
+with Top-5 architectural issue #2: a single origin with no CDN means an
+origin failure is a total blackout, static assets included. During the same
+window, the companion iOS app's degraded behavior was captured live (see the
+mobile section of the combined submission), turning the outage into a
+cross-platform error-handling test. The scheduled CI run #3 (11:01 IST)
+independently caught the outage — the nightly monitoring doing its job.
 
 *End of Part 1 — Web Audit.*
