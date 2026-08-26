@@ -7,13 +7,7 @@
 
 # Part 1 — Production Web Audit: `https://getvisitapp.com/`
 
-**SDET Intern Assessment — Visit Health** · Candidate: Devang Maurya · Testing window: 27–28 Jul 2026
-
-> **Disclosure:** Independent QA assessment prepared as part of a hiring assignment
-> for Visit Health; findings shared with the company on 28 July 2026.
-> All findings are from publicly observable behaviour of the live site (response
-> headers, page source, network timing); no authentication bypass, exploitation,
-> or intrusive testing was performed.
+Devang Maurya · Testing window: 27–28 Jul 2026
 
 ---
 
